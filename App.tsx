@@ -5,6 +5,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { requestSpeech } from './src/nativeSpeech';
 import { html } from './src/generated-web';
+import { smokeScript } from './src/smoke';
+const SMOKE = process.env.EXPO_PUBLIC_IOS_SMOKE_TEST === '1';
 const KEYS = ['reader.text','reader.rate'];
 export default function App() {
   const web = useRef<WebView>(null);
@@ -26,6 +28,7 @@ export default function App() {
   const onMessage=async(event:WebViewMessageEvent)=>{
     let message;
     try { message=JSON.parse(event.nativeEvent.data); } catch { return; }
+    if(SMOKE && message.type==='smoke'){await AsyncStorage.setItem('reader.smoke',JSON.stringify(message));return;}
     if(message.type==='save' && KEYS.includes(message.key) && typeof message.value==='string') {
       storageQueue.current=storageQueue.current.then(()=>AsyncStorage.setItem(message.key,message.value)).catch(()=>{});return;
     }
@@ -36,12 +39,13 @@ export default function App() {
     try {
       const audio=await requestSpeech(message.text,message.rate,controller.signal);
       if(!controller.signal.aborted)web.current?.injectJavaScript(`window.receiveSpeech(${JSON.stringify({id:message.id,audio})});true;`);
-    } catch {
-      if(!controller.signal.aborted)web.current?.injectJavaScript(`window.receiveSpeech(${JSON.stringify({id:message.id,error:'无法获取微软语音，请重试。'})});true;`);
+    } catch (error) {
+      if(!controller.signal.aborted)web.current?.injectJavaScript(`window.receiveSpeech(${JSON.stringify({id:message.id,error:error instanceof Error?error.message:'无法获取微软语音，请重试。'})});true;`);
     } finally {requests.current.delete(message.id);}
   };
   return <SafeAreaProvider><SafeAreaView style={styles.container} edges={['top','bottom']}>
     {source?<WebView ref={web} source={source} originWhitelist={['*']} onMessage={onMessage}
+      onLoadEnd={()=>{if(SMOKE)web.current?.injectJavaScript(smokeScript)}}
       javaScriptEnabled mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback
       onShouldStartLoadWithRequest={request=>request.url==='about:blank'||request.url.startsWith('about:blank#')}
       onContentProcessDidTerminate={()=>{cancelAll();web.current?.reload()}}
@@ -49,3 +53,4 @@ export default function App() {
   </SafeAreaView></SafeAreaProvider>;
 }
 const styles=StyleSheet.create({container:{flex:1,backgroundColor:'#f4f6fc'}});
+

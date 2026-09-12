@@ -8,3 +8,5 @@ artifacts/
 *.xcarchive
 
 export/
+
+build-sim/

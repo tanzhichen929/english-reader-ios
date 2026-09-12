@@ -19,7 +19,7 @@ function prepareAudio() {
   void reader.preload(lines(text.value), Number(rate.value), ({ready, failed, total}) => {
     preloadStatus.textContent = !total ? '' : ready + failed < total
       ? `正在加载音频 ${ready}/${total}${failed ? `，${failed} 项暂未成功` : ''}…`
-      : failed ? `已加载 ${ready}/${total}，${failed} 项加载失败，点击该项可重试。`
+      : failed ? `已加载 ${ready}/${total}，${failed} 项加载失败，点击该项可重试。${window.lastSpeechError ? `（${window.lastSpeechError}）` : ""}`
       : `音频已全部就绪（${total} 项）`;
   });
 }
@@ -61,3 +61,4 @@ document.querySelector('#clear-text').addEventListener('click', () => {
   document.querySelector('#input-status').textContent = save('reader.text', '') ? '' : '内容已清空，但浏览器未允许更新本地保存。';
   text.focus();
 });
+

@@ -5,7 +5,7 @@ window.receiveSpeech = message => {
   const waiter = waiters.get(message.id);
   if (!waiter) return;
   waiter.finish();
-  if (message.error) waiter.reject(new Error(message.error));
+  if (message.error) { window.lastSpeechError = message.error; waiter.reject(new Error(message.error)); }
   else {
     const binary = atob(message.audio);
     const bytes = Uint8Array.from(binary, c => c.charCodeAt(0)).buffer;
@@ -28,3 +28,4 @@ export function nativeFetch(url, options) {
 export function read(key,fallback){return initialStorage[key] || fallback;}
 export function save(key,value){initialStorage[key]=value;window.ReactNativeWebView.postMessage(JSON.stringify({type:'save',key,value}));return true;}
 export function lines(text){return text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);}
+

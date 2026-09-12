@@ -55,8 +55,9 @@ export async function synthesize(text: string, rate: number, transport: Transpor
         if(/Path:audio(?:\r\n|$)/.test(headers) && data.length>offset) chunks.push(data.subarray(offset));
       }catch(error){finish(error instanceof Error?error:new Error('Invalid audio'))}
     };
-    socket.onerror=()=>finish(new Error('Unable to connect to Microsoft speech'));
-    socket.onclose=()=>finish(new Error('Microsoft closed connection before completion'));
+    socket.onerror=event=>finish(new Error('Microsoft connection: '+((event as unknown as {message?:string}).message || 'network error')));
+    socket.onclose=event=>finish(new Error('Microsoft closed connection: '+event.code+' '+event.reason));
     if(signal.aborted)abort();
   });
 }
+
