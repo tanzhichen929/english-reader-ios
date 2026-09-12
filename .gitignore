@@ -1,0 +1,10 @@
+node_modules/
+ios/
+android/
+.expo/
+build/
+artifacts/
+*.ipa
+*.xcarchive
+
+export/

@@ -1,0 +1,57 @@
+name: Build unsigned iOS IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.19.0'
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Bundle local interface
+        run: pnpm run build:web
+      - name: Typecheck and tests
+        run: |
+          pnpm run typecheck
+          pnpm test
+      - name: Generate native iOS project
+        run: pnpm exec expo prebuild --platform ios --clean
+      - name: Build Release for real iPhone without signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          mkdir -p artifacts
+          WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
+          test -n "$WORKSPACE"
+          xcodebuild -workspace "$WORKSPACE" -scheme EnglishReader -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build 2>&1 | tee artifacts/xcodebuild.log
+      - name: Package and verify IPA
+        run: python3 scripts/package-ipa.py
+      - name: Upload IPA and verification information
+        uses: actions/upload-artifact@v4
+        with:
+          name: EnglishReader-unsigned-${{ github.run_number }}
+          path: |
+            artifacts/*.ipa
+            artifacts/*.sha256
+            artifacts/build-info.json
+          if-no-files-found: error
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-build-log-${{ github.run_number }}
+          path: artifacts/xcodebuild.log
+          if-no-files-found: ignore
