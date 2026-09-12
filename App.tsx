@@ -1,27 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, StyleSheet, View, Text } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { setAudioModeAsync } from 'expo-audio';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { requestSpeech } from './src/nativeSpeech';
 import { html } from './src/generated-web';
 import { smokeScript } from './src/smoke';
 const SMOKE = process.env.EXPO_PUBLIC_IOS_SMOKE_TEST === '1';
+const configureAudio = () => setAudioModeAsync({ playsInSilentMode: true, allowsRecording: false, shouldPlayInBackground: false, interruptionMode: 'mixWithOthers' });
 const KEYS = ['reader.text','reader.rate'];
 export default function App() {
   const web = useRef<WebView>(null);
   const requests = useRef(new Map<string,AbortController>());
   const [source,setSource] = useState<{html:string}|null>(null);
+  const [audioError,setAudioError] = useState(false);
   const storageQueue = useRef(Promise.resolve());
   const cancelAll=()=>{for(const c of requests.current.values())c.abort();requests.current.clear();};
   useEffect(()=>{
     let mounted=true;
-    AsyncStorage.multiGet(KEYS).then(entries=>{
+    Promise.all([AsyncStorage.multiGet(KEYS), configureAudio()]).then(([entries])=>{
       if(mounted)setSource({html:html.replace('__INITIAL_STORAGE__',JSON.stringify(Object.fromEntries(entries.map(([k,v])=>[k,v??'']))).replace(/</g,'\\u003c'))});
-    }).catch(()=>{if(mounted)setSource({html:html.replace('__INITIAL_STORAGE__','{}')})});
+    }).catch(()=>{if(mounted)setAudioError(true)});
     const subscription=AppState.addEventListener('change',state=>{
       if(state==='background') { cancelAll();web.current?.injectJavaScript('window.readerLifecycle?.("background");true;'); }
-      if(state==='active') web.current?.injectJavaScript('window.readerLifecycle?.("active");true;');
+      if(state==='active') void configureAudio().then(()=>web.current?.injectJavaScript('window.readerLifecycle?.("active");true;')).catch(()=>setAudioError(true));
     });
     return()=>{mounted=false;subscription.remove();cancelAll()};
   },[]);
@@ -44,7 +47,7 @@ export default function App() {
     } finally {requests.current.delete(message.id);}
   };
   return <SafeAreaProvider><SafeAreaView style={styles.container} edges={['top','bottom']}>
-    {source?<WebView ref={web} source={source} originWhitelist={['*']} onMessage={onMessage}
+    {audioError?<Text>{'音频初始化失败，请重新打开 App。'}</Text>:source?<WebView ref={web} source={source} originWhitelist={['*']} onMessage={onMessage}
       onLoadEnd={()=>{if(SMOKE)web.current?.injectJavaScript(smokeScript)}}
       javaScriptEnabled mediaPlaybackRequiresUserAction={false} allowsInlineMediaPlayback
       onShouldStartLoadWithRequest={request=>request.url==='about:blank'||request.url.startsWith('about:blank#')}
