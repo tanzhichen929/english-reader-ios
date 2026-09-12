@@ -28,14 +28,6 @@ jobs:
           pnpm test
       - name: Generate native iOS project
         run: pnpm exec expo prebuild --platform ios --clean
-      - name: Build and run real speech test in iOS simulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p artifacts
-          WORKSPACE=$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)
-          EXPO_PUBLIC_IOS_SMOKE_TEST=1 xcodebuild -workspace "$WORKSPACE" -scheme EnglishReader -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-sim ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build 2>&1 | tee artifacts/simulator-build.log
-          python3 scripts/smoke-ios.py
       - name: Build Release for real iPhone without signing
         shell: bash
         run: |

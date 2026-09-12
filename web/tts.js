@@ -3,6 +3,7 @@ export class Reader {
   constructor(onState) { this.onState = onState; this.sequence = 0; this.epoch = 0; this.cache = new Map(); this.pending = new Map(); }
   stop() {
     this.sequence++;
+    globalThis.ReactNativeWebView?.postMessage(JSON.stringify({type:'stopPlayback'}));
     if (this.source) { this.source.onended = null; try { this.source.stop(); } catch {} this.source.disconnect(); this.source = null; }
     clearTimeout(this.timer);
     this.onState(null, 'idle');
@@ -14,6 +15,7 @@ export class Reader {
   }
   clear() {
     this.stop(); this.cancelPreload(); this.cache.clear();
+    globalThis.ReactNativeWebView?.postMessage(JSON.stringify({type:'clearPlayback'}));
     const context = this.context; this.context = null;
     if (context) context.close().catch(() => {});
   }
@@ -67,6 +69,18 @@ export class Reader {
     this.stop();
     const id = this.sequence, current = () => id === this.sequence;
     try {
+      if (globalThis.ReactNativeWebView) {
+        this.onState(item,'loading');
+        await this.load(text,rate);
+        if(!current())return;
+        globalThis.receivePlayback = message => {
+          if(!current() || message.id !== id)return;
+          if(message.state==='idle' || message.state==='error'){this.stop();if(message.state==='error')this.onState(null,'error');}
+          else this.onState(item,message.state);
+        };
+        globalThis.ReactNativeWebView.postMessage(JSON.stringify({type:'playback',id,text,rate}));
+        return;
+      }
       const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
       const context = this.context ||= new Context();
       const resumed = context.resume(); // Called in the click gesture for Safari.

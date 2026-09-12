@@ -89,3 +89,26 @@ test('clear prevents an unfinished preload from repopulating cache', async()=>{
   assert.equal(reader.cache.size,0);
 });
 
+
+test('native playback uses cached speech and ignores stale playback callbacks', async()=>{
+  setup(); const messages=[]; let state;
+  globalThis.ReactNativeWebView={postMessage:s=>messages.push(JSON.parse(s))};
+  try {
+    const reader=new Reader((item,phase)=>state={item,phase});
+    await reader.play('apple',1,'first');
+    const first=messages.find(m=>m.type==='playback');
+    assert.ok(first);
+    assert.equal(reader.context,undefined);
+    globalThis.receivePlayback({id:first.id,state:'playing'});
+    assert.deepEqual(state,{item:'first',phase:'playing'});
+    await reader.play('pear',1,'last');
+    globalThis.receivePlayback({id:first.id,state:'idle'});
+    assert.deepEqual(state,{item:'last',phase:'loading'});
+    const last=messages.filter(m=>m.type==='playback').at(-1);
+    globalThis.receivePlayback({id:last.id,state:'playing'});
+    globalThis.receivePlayback({id:last.id,state:'idle'});
+    assert.deepEqual(state,{item:null,phase:'idle'});
+    reader.clear();
+    assert.equal(messages.at(-1).type,'clearPlayback');
+  } finally {delete globalThis.ReactNativeWebView;delete globalThis.receivePlayback;}
+});

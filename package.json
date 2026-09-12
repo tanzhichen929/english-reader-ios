@@ -1,6 +1,6 @@
 {
   "name": "english-reader-ios",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "main": "index.ts",
   "scripts": {
@@ -16,6 +16,7 @@
     "expo": "~54.0.0",
     "expo-audio": "~1.1.1",
     "expo-crypto": "~15.0.7",
+    "expo-file-system": "~19.0.24",
     "react": "19.1.0",
     "react-native": "0.81.5",
     "react-native-safe-area-context": "~5.6.0",
