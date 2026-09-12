@@ -13,6 +13,9 @@ export function securityInput(now = Date.now()) {
 export function escapeXml(text: string) {
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 }
+export function readPath(headers: string) {
+  return headers.split(/\r?\n/).find(line=>/^path\s*:/i.test(line))?.replace(/^path\s*:\s*/i,'').trim() || '';
+}
 export async function synthesize(text: string, rate: number, transport: Transport, signal: AbortSignal): Promise<string> {
   if (!text.trim() || text.length > 12000 || ![0.8,1,1.2].includes(rate)) throw new Error('Invalid speech input');
   const digest = (await transport.hash(securityInput())).toUpperCase();
@@ -28,11 +31,12 @@ export async function synthesize(text: string, rate: number, transport: Transpor
     });
     let done=false;
     const chunks: Buffer[]=[];
+    const frames: string[]=[];
     const finish=(error?: Error) => {
       if(done)return; done=true;clearTimeout(timer);signal.removeEventListener('abort',abort);
       socket.onopen=null;socket.onmessage=null;socket.onerror=null;socket.onclose=null;
       try{socket.close()}catch{}
-      if(error)reject(error);else if(chunks.length)resolve(Buffer.concat(chunks).toString('base64'));else reject(new Error('No Microsoft audio received'));
+      if(error)reject(error);else if(chunks.length)resolve(Buffer.concat(chunks).toString('base64'));else reject(new Error('No Microsoft audio received: '+frames.join(' | ')));
     };
     const abort=()=>finish(new Error('Cancelled'));
     const timer=setTimeout(()=>finish(new Error('Microsoft speech timeout')),40000);
@@ -46,13 +50,20 @@ export async function synthesize(text: string, rate: number, transport: Transpor
     };
     socket.onmessage=event=>{
       try {
-        if(typeof event.data==='string') { if(/Path:turn.end(?:\r\n|$)/.test(event.data)) finish(); return; }
+        if(typeof event.data==='string') {
+          const path=readPath(event.data);
+          if(frames.length<8)frames.push('text:'+path);
+          if(path==='turn.end') finish();
+          return;
+        }
         const data=Buffer.from(event.data as ArrayBuffer);
         if(data.length<2)throw new Error('Invalid audio frame');
         const offset=data.readUInt16BE(0)+2;
         if(offset>data.length)throw new Error('Invalid audio header');
         const headers=data.subarray(2,offset).toString('utf8');
-        if(/Path:audio(?:\r\n|$)/.test(headers) && data.length>offset) chunks.push(data.subarray(offset));
+        const path=readPath(headers);
+        if(frames.length<8)frames.push('binary:'+path+':'+data.length+':'+offset);
+        if(path==='audio' && data.length>offset) chunks.push(data.subarray(offset));
       }catch(error){finish(error instanceof Error?error:new Error('Invalid audio'))}
     };
     socket.onerror=event=>finish(new Error('Microsoft connection: '+((event as unknown as {message?:string}).message || 'network error')));
@@ -60,4 +71,5 @@ export async function synthesize(text: string, rate: number, transport: Transpor
     if(signal.aborted)abort();
   });
 }
+
 
