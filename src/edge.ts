@@ -16,6 +16,20 @@ export function escapeXml(text: string) {
 export function readPath(headers: string) {
   return headers.split(/\r?\n/).find(line=>/^path\s*:/i.test(line))?.replace(/^path\s*:\s*/i,'').trim() || '';
 }
+export function parseAudioFrame(input: ArrayBuffer | ArrayBufferView) {
+  const bytes = ArrayBuffer.isView(input)
+    ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+    : new Uint8Array(input);
+  if (bytes.length < 2) throw new Error('Invalid audio frame');
+  const offset = bytes[0] * 256 + bytes[1] + 2;
+  if (offset > bytes.length) throw new Error('Invalid audio header');
+  // Protocol headers are ASCII. Do not rely on Buffer/TypedArray species:
+  // Hermes can return Uint8Array from Buffer.subarray(), whose toString()
+  // produces comma-separated byte values instead of decoded header text.
+  let headers = '';
+  for (let i = 2; i < offset; i++) headers += String.fromCharCode(bytes[i]);
+  return { path: readPath(headers), payload: Buffer.from(bytes.slice(offset)) };
+}
 export async function synthesize(text: string, rate: number, transport: Transport, signal: AbortSignal): Promise<string> {
   if (!text.trim() || text.length > 12000 || ![0.8,1,1.2].includes(rate)) throw new Error('Invalid speech input');
   const digest = (await transport.hash(securityInput())).toUpperCase();
@@ -56,14 +70,9 @@ export async function synthesize(text: string, rate: number, transport: Transpor
           if(path==='turn.end') finish();
           return;
         }
-        const data=Buffer.from(event.data as ArrayBuffer);
-        if(data.length<2)throw new Error('Invalid audio frame');
-        const offset=data.readUInt16BE(0)+2;
-        if(offset>data.length)throw new Error('Invalid audio header');
-        const headers=data.subarray(2,offset).toString('utf8');
-        const path=readPath(headers);
-        if(frames.length<8)frames.push('binary:'+path+':'+data.length+':'+offset);
-        if(path==='audio' && data.length>offset) chunks.push(data.subarray(offset));
+        const frame=parseAudioFrame(event.data as ArrayBuffer);
+        if(frames.length<8)frames.push('binary:'+frame.path+':'+frame.payload.length);
+        if(frame.path==='audio' && frame.payload.length) chunks.push(frame.payload);
       }catch(error){finish(error instanceof Error?error:new Error('Invalid audio'))}
     };
     socket.onerror=event=>finish(new Error('Microsoft connection: '+((event as unknown as {message?:string}).message || 'network error')));
@@ -71,5 +80,6 @@ export async function synthesize(text: string, rate: number, transport: Transpor
     if(signal.aborted)abort();
   });
 }
+
 
 
